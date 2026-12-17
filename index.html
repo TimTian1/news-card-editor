@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="TimTian">
+<meta name="github" content="TimTian1">
+<meta name="copyright" content="Copyright © 2026 TimTian. All rights reserved.">
+<meta name="description" content="在本机编辑新闻卡片，替换两张图片并导出高清 PNG。">
+<title>新闻卡片编辑器 · TimTian</title>
+<style>
+/* ========== 页面外壳（不会被导出） ========== */
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:#0e1014;color:#e8ecf3;
+  font-family:"Noto Sans SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+}
+body.bare{background:#fff}
+body.bare .toolbar,body.bare .tip{display:none}
+body.bare .stage{padding:0;margin:0}
+body.bare .pane[data-empty]::after{display:none}
+body.bare .stage{justify-content:flex-start}
+
+.toolbar{
+  position:sticky;top:0;z-index:50;
+  display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+  padding:14px 24px;background:rgba(14,16,20,.9);
+  backdrop-filter:blur(14px);border-bottom:1px solid #1d222b;
+}
+.brand{font-size:13px;letter-spacing:.22em;font-weight:700;color:#8ea1b8;white-space:normal}
+.brand b{color:#fff;letter-spacing:.14em}
+.brand i{font-style:normal;color:#4a5568;margin:0 8px}
+.spacer{flex:1}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button{
+  font:inherit;font-size:13px;line-height:1;
+  padding:10px 14px;border-radius:9px;cursor:pointer;
+  border:1px solid #2a303c;background:#171b22;color:#d7dee9;
+  transition:.16s ease;
+}
+button:hover{background:#1f242e;border-color:#3a4351;color:#fff}
+button:active{transform:translateY(1px)}
+button.primary{background:#3d6bf6;border-color:#3d6bf6;color:#fff;font-weight:600}
+button.primary:hover{background:#5180ff;border-color:#5180ff}
+button.ghost{background:transparent}
+
+.stage{padding:26px 24px 40px;display:flex;justify-content:center}
+.viewport{position:relative;transform-origin:top left}
+
+.pane{cursor:pointer}
+.card .pane:focus-visible,.card .pane.is-drag{outline:4px solid #3d6bf6;outline-offset:-4px}
+.pane[data-empty]::after{
+  position:absolute;inset:0;display:grid;place-items:center;
+  color:#627389;background:#ecf1f6;font-size:24px;content:attr(aria-label);
+}
+.pane[data-empty] img{display:none}
+.pane img{pointer-events:none}
+.brand small{font-size:12px;letter-spacing:0;font-weight:400}
+button:disabled{opacity:.65;cursor:wait}
+/* 窄屏：让工具条换行，别把页面撑出横向滚动条 */
+@media (max-width:760px){
+  .toolbar{padding:10px 14px;gap:8px}
+  .brand{width:100%;font-size:12px;letter-spacing:0}
+  .btns{width:100%;gap:6px}
+  .btns button{flex:1 1 auto;padding:9px 8px;font-size:12px;white-space:nowrap}
+  .stage{padding:12px 12px 24px}
+  .tip{padding:0 14px}
+}
+html,body{overflow-x:hidden}
+
+.tip{max-width:1280px;margin:18px auto 0;padding:0 24px;font-size:13px;line-height:1.9;color:#a5afbe}
+.tip b{color:#c8d3e2;font-weight:600}
+.tip kbd{background:#1a1f27;border:1px solid #2b3341;border-bottom-width:2px;border-radius:5px;padding:1px 6px;font-size:12px;color:#cfd8e6}
+</style>
+
+<!-- card-css：卡片自己的样式。页面和“导出 PNG”共用这一份，改一处两边都变 -->
+<style id="card-css">
+.card{position:relative;width:1280px;height:1039px;background:#fff;overflow:hidden;color:#111;
+  font-family:"Noto Sans SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;font-kerning:normal}
+.card .title,.card .quote,.card .date,.card .logo{white-space:pre-wrap;overflow-wrap:anywhere}
+.card [contenteditable]{outline:none;cursor:text;border-radius:2px}
+.card [contenteditable]:hover{box-shadow:0 0 0 1.5px rgba(90,140,255,.45);background:rgba(90,140,255,.045)}
+.card [contenteditable]:focus{box-shadow:0 0 0 2px rgba(70,120,255,.85);background:rgba(90,140,255,.06)}
+.card [contenteditable][data-empty]::before{content:attr(data-ph);color:#c9ced8}
+
+.card .logo{position:absolute;left:53px;top:13px;font-size:27.1px;line-height:1;font-weight:700;letter-spacing:-.55px;color:#ad4753;margin:0;padding:0}
+.card .title{position:absolute;left:44.0px;top:52.0px;width:1180px;font-size:61.6px;line-height:1.13;font-weight:500;color:#111;margin:0;padding:0}
+.card .quote{position:absolute;left:49.7px;top:268.4px;width:1180px;font-size:34.7px;line-height:1.27;font-weight:500;color:#111;margin:0;padding:0}
+.card .date{position:absolute;left:59.7px;top:339.0px;font-size:25.7px;line-height:32px;font-weight:700;color:#111;margin:0;padding:0}
+.card .media{position:absolute;left:45px;top:397px;width:1187px;height:642px}
+.card .pane{position:absolute;top:0;overflow:hidden;background:#fff}
+.card .pane.left{left:0;width:615px;height:642px}
+.card .pane.right{left:616px;width:571px;height:642px}
+.card .pane img:not([src]){display:none}
+.card .pane img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 50%}
+</style>
+</head>
+<body>
+<header class="toolbar">
+  <div class="brand"><b>新闻卡片编辑器</b><i>/</i><small>TimTian · GitHub @TimTian1</small></div>
+  <div class="spacer"></div>
+  <div class="btns">
+    <button id="btnLeft" class="ghost">换左图</button>
+    <button id="btnRight" class="ghost">换右图</button>
+    <button id="btnFit">图片铺满</button>
+    <button id="btnReset" class="ghost">重置</button>
+    <button id="btnExport" class="primary">导出 PNG</button>
+  </div>
+</header>
+<div class="stage">
+  <div class="viewport" id="viewport">
+    <article class="card" id="card">
+      <div class="logo" contenteditable="true" spellcheck="false" data-ph="栏目名称" aria-label="栏目">城市手记</div>
+      <h1 class="title" contenteditable="true" spellcheck="false" data-ph="在这里写标题" aria-label="标题">沿着河岸，记录春天的第一抹绿</h1>
+      <p class="quote" contenteditable="true" spellcheck="false" data-ph="在这里写副标题" aria-label="副标题">从清晨的小径走到午后的桥边，用两张照片讲述一天的变化。</p>
+      <div class="date" contenteditable="true" spellcheck="false" data-ph="日期" aria-label="日期">2026 年 3 月 21 日</div>
+      <div class="media">
+        <div class="pane left" role="button" tabindex="0" data-empty aria-label="点击或拖入左图"><img alt="" draggable="false"></div>
+        <div class="pane right" role="button" tabindex="0" data-empty aria-label="点击或拖入右图"><img alt="" draggable="false"></div>
+      </div>
+    </article>
+  </div>
+</div>
+<p class="tip">点击文字即可编辑。点击图片区域选取文件，也可以把图片拖进对应区域，或悬停后按 <kbd>⌘</kbd> + <kbd>V</kbd> 或 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴。图片只在本机处理。导出尺寸为 2560 × 2078 像素。</p>
+<input type="file" id="fileInput" accept="image/*" hidden>
+<script>
+'use strict';
+const BARE = new URLSearchParams(location.search).has('bare');
+const card = document.getElementById('card');
+const viewport = document.getElementById('viewport');
+const fileInput = document.getElementById('fileInput');
+const btnFit = document.getElementById('btnFit');
+const panes = [...card.querySelectorAll('.pane')];
+const fields = [...card.querySelectorAll('[contenteditable]')];
+const defaults = fields.map(el => el.textContent);
+const changes = new WeakMap();
+const pending = new Set();
+let activePane = panes[1], uploadPane = activePane;
+let fitMode = 'cover';
+
+function fitScale(){
+  if (BARE){ viewport.style.transform='none'; viewport.style.width='1280px'; viewport.style.height='1039px'; return; }
+  const avail = Math.min(Math.max(1, document.documentElement.clientWidth - (window.innerWidth <= 760 ? 24 : 48)), 1280);
+  const s = Math.min(1, avail / 1280);
+  viewport.style.transform = 'scale(' + s + ')';
+  viewport.style.width  = (1280 * s) + 'px';
+  viewport.style.height = (1039 * s) + 'px';
+}
+window.addEventListener('resize', fitScale);
+window.addEventListener('load', fitScale);
+fitScale();
+if (BARE) document.body.classList.add('bare');
+
+
+document.addEventListener('paste', e => {
+  const img = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+  if (img){ e.preventDefault(); setImage(activePane, img.getAsFile()); return; }
+  const el = e.target.closest('[contenteditable]');
+  if (!el) return;
+  e.preventDefault();
+  const text = e.clipboardData.getData('text/plain');
+  document.execCommand('insertText', false, el.matches('.logo,.date') ? text.replace(/[\r\n]+/g,' ') : text);
+});
+/* ---------- 输入：Enter 只换行不产生新块，Esc 收起焦点 ---------- */
+const singleLine = ['logo', 'date'];
+card.addEventListener('keydown', e => {
+  const el = e.target.closest('[contenteditable]');
+  if (!el) return;
+  if (e.key === 'Enter' && !e.isComposing){
+    e.preventDefault();
+    if (singleLine.some(c => el.classList.contains(c))) return;
+    if (!document.execCommand('insertLineBreak')){
+      const sel = window.getSelection();
+      if (!sel.rangeCount) return;
+      const r = sel.getRangeAt(0);
+      r.deleteContents();
+      const br = document.createElement('br');
+      r.insertNode(br);
+      r.setStartAfter(br); r.collapse(true);
+      sel.removeAllRanges(); sel.addRange(r);
+    }
+  }
+  if (e.key === 'Escape') el.blur();
+});
+
+/* ---------- 空内容时显示灰色提示语 ---------- */
+function syncEmpty(){
+  card.querySelectorAll('[contenteditable]').forEach(el => {
+    el.toggleAttribute('data-empty', el.textContent.trim() === '');
+  });
+}
+
+function fitText(){
+  for (const el of fields){
+    const maxH = el.matches('.title') ? 210 : el.matches('.quote') ? 65 : 37;
+    el.style.fontSize = '';
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (size > 16 && (el.scrollHeight > maxH || el.scrollWidth > 1180)){
+      size = Math.max(16, size - 1);
+      el.style.fontSize = size + 'px';
+    }
+  }
+}
+function refresh(){syncEmpty(); fitText();}
+card.addEventListener('input', refresh);
+refresh();
+if (document.fonts) document.fonts.ready.then(fitText);
+
+function readImage(file){
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('图片读不出来'));
+      im.src = fr.result;
+    };
+    fr.onerror = () => reject(new Error('图片读不出来'));
+    fr.readAsDataURL(file);
+  });
+}
+
+function setImage(pane, file){
+  if (!file || !file.type.startsWith('image/')) return;
+  const load = readImage(file);
+  changes.set(pane, load);
+  const task = load.then(im => {
+    if (changes.get(pane) !== load) return;
+    const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+    if (!w || !h) throw new Error('图片尺寸无效');
+    const scale = Math.min(1, 2560 / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * scale));
+    c.height = Math.max(1, Math.round(h * scale));
+    const ctx = c.getContext('2d');
+    ctx.drawImage(im, 0, 0, c.width, c.height);
+    pane.querySelector('img').src = c.toDataURL('image/png');
+    pane.removeAttribute('data-empty');
+  }).catch(() => {
+    if (changes.get(pane) === load) alert('无法读取这张图片，请尝试其他文件。');
+  }).finally(() => pending.delete(task));
+  pending.add(task);
+}
+function choose(pane){
+  uploadPane = activePane = pane;
+  fileInput.click();
+}
+fileInput.addEventListener('change', () => {
+  setImage(uploadPane, fileInput.files[0]);
+  fileInput.value = '';
+});
+panes.forEach((pane,i) => {
+  document.getElementById(i === 0 ? 'btnLeft' : 'btnRight').addEventListener('click', () => choose(pane));
+  ['pointerenter','focus'].forEach(t => pane.addEventListener(t, () => {activePane = pane;}));
+  pane.addEventListener('click', () => choose(pane));
+  pane.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' '){e.preventDefault(); choose(pane);}
+  });
+  ['dragenter','dragover'].forEach(t => pane.addEventListener(t, e => {
+    e.preventDefault();
+    pane.classList.add('is-drag');
+  }));
+  pane.addEventListener('dragleave', () => pane.classList.remove('is-drag'));
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  panes.forEach(p => p.classList.remove('is-drag'));
+  activePane = e.target.closest('.pane') || activePane;
+  setImage(activePane, e.dataTransfer?.files?.[0]);
+});
+function applyFit(mode){
+  fitMode = mode;
+  panes.forEach(p => p.querySelector('img').style.objectFit = mode);
+  btnFit.textContent = mode === 'cover' ? '图片铺满' : '显示全图';
+  btnFit.title = mode === 'cover' ? '切换为显示全图' : '切换为图片铺满';
+}
+btnFit.addEventListener('click', () => applyFit(fitMode === 'cover' ? 'contain' : 'cover'));
+applyFit(fitMode);
+
+document.getElementById('btnReset').addEventListener('click', () => {
+  fields.forEach((el,i) => {el.textContent = defaults[i];});
+  panes.forEach(pane => {
+    changes.delete(pane);
+    pane.querySelector('img').removeAttribute('src');
+    pane.setAttribute('data-empty','');
+  });
+  activePane = panes[1];
+  applyFit('cover');
+  refresh();
+});
+
+/* ---------- 把卡片渲染成 canvas（2 倍图，字体和位置跟页面完全一致） ---------- */
+async function renderCardToCanvas(scale){
+  const S = scale || 2;
+  const clone = card.cloneNode(true);
+  clone.querySelectorAll('.pane[data-empty]').forEach(el => el.remove());
+  clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
+  const css  = document.getElementById('card-css').textContent;
+  const body = new XMLSerializer().serializeToString(clone);
+  const W = 1280, H = 1039;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W*S}" height="${H*S}" viewBox="0 0 ${W} ${H}">
+    <foreignObject x="0" y="0" width="${W}" height="${H}">
+      <div xmlns="http://www.w3.org/1999/xhtml" style="width:${W}px;height:${H}px">
+        <style>${css}</style>${body}
+      </div>
+    </foreignObject></svg>`;
+  const img = new Image();
+  await new Promise((res, rej) => {
+    img.onload = res;
+    img.onerror = () => rej(new Error('图片渲染失败'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = W*S; canvas.height = H*S;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W*S, H*S);
+  ctx.drawImage(img, 0, 0, W*S, H*S);
+  return canvas;
+}
+
+async function exportPNG(){
+  const btn = document.getElementById('btnExport');
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = '导出中…';
+  try{
+    await Promise.all([...pending]);
+    await document.fonts?.ready;
+    fitText();
+    const canvas = await renderCardToCanvas(2);
+    const a = document.createElement('a');
+    a.download = 'news-card-' + Date.now() + '.png';
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+  }catch(err){
+    console.error(err);
+    alert('导出失败：' + err.message + '（可以直接对卡片截图代替）');
+  }finally{
+    btn.disabled = false; btn.textContent = label;
+  }
+}
+document.getElementById('btnExport').addEventListener('click', exportPNG);
+</script>
+</body>
+</html>
